@@ -38,8 +38,8 @@ void get_tmp_path(int pid) {
 // java (1234, #threads: 12)
 // where 1234 is the host PID (before Linux 4.1)
 static int sched_get_host_pid(const char* path) {
-    static char* line = NULL;
-    size_t size;
+    char* line = NULL;
+    size_t size = 0;
     int result = -1;
 
     FILE* sched_file = fopen(path, "r");
@@ -53,6 +53,10 @@ static int sched_get_host_pid(const char* path) {
         fclose(sched_file);
     }
 
+    // Unlike get_process_info(), the original code used a static buffer here
+    // and never freed it, leaking one getline() allocation for the life of the
+    // process. Made local + freed here, consistent with get_process_info().
+    free(line);
     return result;
 }
 

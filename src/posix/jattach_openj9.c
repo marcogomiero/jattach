@@ -241,7 +241,12 @@ static int create_attach_socket(int* port) {
         }
     }
 
-    close_with_errno(s);
+    // s may legitimately be -1 here if even socket(AF_INET) failed;
+    // close_with_errno() tolerates that (close(-1) is a no-op besides setting errno,
+    // which we immediately restore), but guard it explicitly for clarity.
+    if (s != -1) {
+        close_with_errno(s);
+    }
     return -1;
 }
 
@@ -277,9 +282,14 @@ static int write_reply_info(int pid, int port, unsigned long long key) {
 
     char content[64];
     int chars = snprintf(content, sizeof(content), "%016llx\n%d\n", key, port);
-    ssize_t r = write(fd, content, chars);
-    (void)r;
+    ssize_t written = write(fd, content, chars);
     close(fd);
+
+    // If we could not write the full replyInfo, the JVM will not be able to
+    // connect back to us; surface that instead of silently pretending success.
+    if (written != chars) {
+        return -1;
+    }
 
     return 0;
 }
@@ -295,11 +305,17 @@ static int notify_semaphore(int value, int notif_count) {
     }
 
     struct sembuf op = {0, value, value < 0 ? IPC_NOWAIT : 0};
+    int result = 0;
     while (notif_count-- > 0) {
-        semop(sem, &op, 1);
+        if (semop(sem, &op, 1) < 0) {
+            // Keep trying to release/acquire the remaining semaphores, but
+            // remember that at least one operation failed so the caller can
+            // find out instead of assuming the JVM was notified.
+            result = -1;
+        }
     }
 
-    return 0;
+    return result;
 }
 
 static int accept_client(int s, unsigned long long key) {
