@@ -104,15 +104,21 @@ static void print_error(const char* msg, DWORD code) {
 // Debug privileges are typically granted to Administrators.
 static int enable_debug_privileges() {
     HANDLE hToken;
+    BOOL impersonated = FALSE;
+
     if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES, FALSE, &hToken)) {
         if (!ImpersonateSelf(SecurityImpersonation) ||
             !OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES, FALSE, &hToken)) {
             return 0;
         }
+        // Remember that we impersonated the thread, so we can revert it afterwards
+        impersonated = TRUE;
     }
 
     LUID luid;
     if (!LookupPrivilegeValue(NULL, SE_DEBUG_NAME, &luid)) {
+        CloseHandle(hToken);
+        if (impersonated) RevertToSelf();
         return 0;
     }
 
@@ -123,6 +129,12 @@ static int enable_debug_privileges() {
 
     BOOL success = AdjustTokenPrivileges(hToken, FALSE, &tp, sizeof(tp), NULL, NULL);
     CloseHandle(hToken);
+
+    // Restore the original (non-impersonated) thread token, if we changed it
+    if (impersonated) {
+        RevertToSelf();
+    }
+
     return success ? 1 : 0;
 }
 
@@ -221,7 +233,7 @@ static int read_response(HANDLE hPipe, int print_output) {
         printf("JVM response code = ");
         do {
             fwrite(buf, 1, bytesRead, stdout);
-        } while (ReadFile(hPipe, buf, sizeof(buf), &bytesRead, NULL));
+        } while (ReadFile(hPipe, buf, sizeof(buf) - 1, &bytesRead, NULL));
          printf("\n");
      }
 
@@ -233,11 +245,17 @@ int jattach(int pid, int argc, char** argv, int print_output) {
     // i.e. allow read-write access to everyone. For the complete format description, see
     // https://docs.microsoft.com/en-us/windows/win32/secauthz/security-descriptor-string-format
     SECURITY_ATTRIBUTES sec = {sizeof(SECURITY_ATTRIBUTES), NULL, FALSE};
-    ConvertStringSecurityDescriptorToSecurityDescriptor("D:(A;;GRGW;;;WD)", SDDL_REVISION_1,
-                                                        &sec.lpSecurityDescriptor, NULL);
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptor("D:(A;;GRGW;;;WD)", SDDL_REVISION_1,
+                                                               &sec.lpSecurityDescriptor, NULL)) {
+        print_error("Could not create security descriptor", GetLastError());
+        return 1;
+    }
 
     char pipeName[MAX_PATH];
-    snprintf(pipeName, sizeof(pipeName), "\\\\.\\pipe\\javatool%lu", GetTickCount());
+    // Include our own PID so that two jattach instances started within the same
+    // GetTickCount() millisecond cannot end up racing for the same pipe name.
+    snprintf(pipeName, sizeof(pipeName), "\\\\.\\pipe\\javatool%lu%lu",
+             GetTickCount(), GetCurrentProcessId());
     HANDLE hPipe = CreateNamedPipe(pipeName, PIPE_ACCESS_INBOUND, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
                                    1, 4096, 8192, NMPWAIT_USE_DEFAULT_WAIT, &sec);
     if (hPipe == INVALID_HANDLE_VALUE) {
