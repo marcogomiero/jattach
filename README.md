@@ -2,6 +2,12 @@
 
 ### JVM Dynamic Attach utility
 
+> **Note:** this is a fork of [jattach/jattach](https://github.com/jattach/jattach) (upstream, by Andrei Pangin)
+> with a set of defensive-coding fixes applied on top of v2.2: proper cleanup of Windows thread
+> impersonation, error propagation in the OpenJ9 attach path (`semop`/`write` failures no longer
+> silently swallowed), and a fixed memory leak in the PID lookup helper. See
+> [Releases](https://github.com/marcogomiero/jattach/releases) for the current build.
+
 The utility to send commands to a JVM process via Dynamic Attach mechanism.
 
 All-in-one **jmap + jstack + jcmd + jinfo** functionality in a single tiny program.  
@@ -24,9 +30,11 @@ https://docs.oracle.com/javase/8/docs/jdk/api/attach/spec/
 
 ### Download
 
-Binaries are available on the [Releases](https://github.com/jattach/jattach/releases) page.
+Statically linked Linux binaries built from this fork are available on the
+[Releases](https://github.com/marcogomiero/jattach/releases) page.
 
-On some platforms, you can also [install](#installation) jattach with a package manager.
+For the original, upstream-maintained binaries and package-manager installation options
+(apt, apk, AUR, pkg), see [jattach/jattach](https://github.com/jattach/jattach).
 
 ### Examples
 #### Load native agent
@@ -48,28 +56,15 @@ which takes .jar path and its arguments as a single options string.
 
     $ jattach <pid> jcmd help -all
 
+### Building from source
+
+    $ make
+
+produces `build/jattach`. See the [Makefile](Makefile) for the shared-library (`make dll`)
+and RPM (`make rpm`) targets.
+
 ### Installation
-#### Debian, Ubuntu
 
-On Debian and Ubuntu, you can install `jattach` from the official repository:
-
-    # apt install jattach
-
-#### Alpine Linux
-
-On Alpine Linux, you can install `jattach` package from the edge/community repository:
-
-    # apk add --no-cache jattach --repository http://dl-cdn.alpinelinux.org/alpine/edge/community/
-
-#### Archlinux
-
-[jattach](https://aur.archlinux.org/packages/jattach/) package can be installed from [AUR](https://wiki.archlinux.org/index.php/Arch_User_Repository) using one of [AUR helpers](https://wiki.archlinux.org/index.php/AUR_helpers), e.g., `yay`:
-
-    # yay -S jattach
-
-#### FreeBSD
-
-On FreeBSD, you can use the following command to install `jattach`:
-
-    # pkg install jattach
-
+For package-manager installation on Debian/Ubuntu, Alpine Linux, Archlinux and FreeBSD, see the
+[upstream README](https://github.com/jattach/jattach#installation) — those packages track the
+original project, not this fork.
