@@ -2,7 +2,7 @@
 
 Changes of this fork on top of jattach 2.2.
 
-## Unreleased
+## 2.4
 
 ### Fixed
 

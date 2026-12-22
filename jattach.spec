@@ -1,5 +1,5 @@
 Name:		jattach
-Version:	2.3
+Version:	2.4
 Release:	1
 Summary:	JVM Dynamic Attach utility
 
