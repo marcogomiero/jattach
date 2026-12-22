@@ -3,9 +3,7 @@
 ### JVM Dynamic Attach utility
 
 > **Note:** this is a fork of [jattach/jattach](https://github.com/jattach/jattach) (upstream, by Andrei Pangin)
-> with a set of defensive-coding fixes applied on top of v2.2: proper cleanup of Windows thread
-> impersonation, error propagation in the OpenJ9 attach path (`semop`/`write` failures no longer
-> silently swallowed), and a fixed memory leak in the PID lookup helper. See
+> with a set of fixes applied on top of v2.2, listed in the [changelog](CHANGELOG.md). See
 > [Releases](https://github.com/marcogomiero/jattach/releases) for the current build.
 
 The utility to send commands to a JVM process via Dynamic Attach mechanism.
@@ -55,6 +53,17 @@ which takes .jar path and its arguments as a single options string.
 #### List available jcmd commands 
 
     $ jattach <pid> jcmd help -all
+
+### Exit status
+
+`jattach` exits with the result code sent by the JVM, or 1 if it could not attach, read the
+response or write the output. Errors reported by an OpenJ9 VM give 255.
+
+HotSpot returns 0 for `dumpheap` even when the dump failed or is incomplete: the reason is only
+in the text of the response.
+
+On Linux, a process with no SIGQUIT handler is refused unless its attach socket already exists,
+because the signal would terminate it.
 
 ### Building from source
 
