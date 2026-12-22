@@ -173,6 +173,31 @@ int enter_ns(int pid, const char* type) {
     return 0;
 }
 
+int catches_signal(int pid, int sig) {
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d/status", pid);
+    FILE* status_file = fopen(path, "r");
+    if (status_file == NULL) {
+        return -1;
+    }
+
+    char* line = NULL;
+    size_t size = 0;
+    int result = -1;
+
+    while (getline(&line, &size, status_file) != -1) {
+        if (strncmp(line, "SigCgt:", 7) == 0) {
+            // Hexadecimal mask, where bit 0 corresponds to signal 1
+            result = (strtoull(line + 7, NULL, 16) >> (sig - 1)) & 1;
+            break;
+        }
+    }
+
+    free(line);
+    fclose(status_file);
+    return result;
+}
+
 #elif defined(__APPLE__)
 
 #include <sys/sysctl.h>
@@ -203,6 +228,10 @@ int enter_ns(int pid, const char* type) {
     return 0;
 }
 
+int catches_signal(int pid, int sig) {
+    return -1;
+}
+
 #else // __FreeBSD__
 
 #include <sys/sysctl.h>
@@ -231,6 +260,10 @@ int get_process_info(int pid, uid_t* uid, gid_t* gid, int* nspid) {
 // This is a Linux-specific API; nothing to do on macOS and FreeBSD
 int enter_ns(int pid, const char* type) {
     return 0;
+}
+
+int catches_signal(int pid, int sig) {
+    return -1;
 }
 
 #endif

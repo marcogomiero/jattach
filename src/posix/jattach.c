@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -70,13 +71,22 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    int pid = atoi(argv[1]);
-    if (pid <= 0) {
+    char* end;
+    long pid = strtol(argv[1], &end, 10);
+    if (pid <= 0 || pid > INT_MAX || *end != 0) {
         fprintf(stderr, "%s is not a valid process ID\n", argv[1]);
         return 1;
     }
 
-    return jattach(pid, argc - 2, argv + 2, 1);
+    int result = jattach((int)pid, argc - 2, argv + 2, 1);
+
+    // A dump redirected to a full disk must not look successful
+    if (fflush(stdout) != 0 || ferror(stdout)) {
+        fprintf(stderr, "Error writing output\n");
+        return 1;
+    }
+
+    return result;
 }
 
 #endif // JATTACH_VERSION
