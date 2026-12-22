@@ -102,23 +102,24 @@ static void print_error(const char* msg, DWORD code) {
 
 // If the process is owned by another user, request SeDebugPrivilege to open it.
 // Debug privileges are typically granted to Administrators.
-static int enable_debug_privileges() {
+// The privilege is enabled in the thread impersonation token, so the caller must
+// open the process first and only then call RevertToSelf(), if *impersonated is set.
+static int enable_debug_privileges(BOOL* impersonated) {
     HANDLE hToken;
-    BOOL impersonated = FALSE;
 
     if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES, FALSE, &hToken)) {
-        if (!ImpersonateSelf(SecurityImpersonation) ||
-            !OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES, FALSE, &hToken)) {
+        if (!ImpersonateSelf(SecurityImpersonation)) {
             return 0;
         }
-        // Remember that we impersonated the thread, so we can revert it afterwards
-        impersonated = TRUE;
+        *impersonated = TRUE;
+        if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES, FALSE, &hToken)) {
+            return 0;
+        }
     }
 
     LUID luid;
     if (!LookupPrivilegeValue(NULL, SE_DEBUG_NAME, &luid)) {
         CloseHandle(hToken);
-        if (impersonated) RevertToSelf();
         return 0;
     }
 
@@ -129,12 +130,6 @@ static int enable_debug_privileges() {
 
     BOOL success = AdjustTokenPrivileges(hToken, FALSE, &tp, sizeof(tp), NULL, NULL);
     CloseHandle(hToken);
-
-    // Restore the original (non-impersonated) thread token, if we changed it
-    if (impersonated) {
-        RevertToSelf();
-    }
-
     return success ? 1 : 0;
 }
 
@@ -164,11 +159,16 @@ static int check_bitness(HANDLE hProcess) {
 static int inject_thread(int pid, char* pipeName, int argc, char** argv) {
     HANDLE hProcess = OpenProcess(PROCESS_ALL_ACCESS, FALSE, (DWORD)pid);
     if (hProcess == NULL && GetLastError() == ERROR_ACCESS_DENIED) {
-        if (!enable_debug_privileges()) {
+        BOOL impersonated = FALSE;
+        if (!enable_debug_privileges(&impersonated)) {
             print_error("Not enough privileges", GetLastError());
+            if (impersonated) RevertToSelf();
             return 0;
         }
         hProcess = OpenProcess(PROCESS_ALL_ACCESS, FALSE, (DWORD)pid);
+        DWORD error = GetLastError();
+        if (impersonated) RevertToSelf();
+        SetLastError(error);
     }
     if (hProcess == NULL) {
         print_error("Could not open process", GetLastError());
