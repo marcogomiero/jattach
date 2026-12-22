@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <time.h>
@@ -66,6 +67,11 @@ static int start_attach_mechanism(int pid, int nspid) {
     } while (result != 0 && (ts.tv_nsec += 20000000) < 500000000 && kill(pid, 0) == 0);
 
     unlink(path);
+
+    // Otherwise, errno is already set by the failed kill()
+    if (result != 0 && kill(pid, 0) == 0) {
+        errno = ETIMEDOUT;
+    }
     return result;
 }
 
@@ -181,15 +187,28 @@ static int read_response(int fd, int argc, char** argv, int print_output) {
             bytes = read(fd, buf, sizeof(buf));
         } while (bytes > 0);
         printf("\n");
+
+        if (bytes < 0) {
+            perror("Error reading response");
+            return 1;
+        }
     }
 
     return result;
 }
 
 int jattach_hotspot(int pid, int nspid, int argc, char** argv, int print_output) {
-    if (check_socket(nspid) != 0 && start_attach_mechanism(pid, nspid) != 0) {
-        perror("Could not start attach mechanism");
-        return 1;
+    if (check_socket(nspid) != 0) {
+        // The default action of SIGQUIT is to terminate the process
+        if (catches_signal(mnt_changed > 0 ? nspid : pid, SIGQUIT) == 0) {
+            fprintf(stderr, "Process %d does not handle SIGQUIT: not a JVM, still starting, or running with -Xrs\n", pid);
+            return 1;
+        }
+
+        if (start_attach_mechanism(pid, nspid) != 0) {
+            perror("Could not start attach mechanism");
+            return 1;
+        }
     }
 
     int fd = connect_socket(nspid);

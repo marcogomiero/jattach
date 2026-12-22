@@ -36,6 +36,13 @@ int get_process_info(int pid, uid_t* uid, gid_t* gid, int* nspid);
 //        -1, if the attempt failed.
 int enter_ns(int pid, const char* type);
 
+// Checks if the process has a handler installed for the given signal.
+// pid is the process ID as seen in the current /proc.
+// Returns 1, if the signal is handled,
+//         0, if it is not,
+//        -1, if this cannot be determined.
+int catches_signal(int pid, int sig);
+
 #ifdef __cplusplus
 }
 #endif

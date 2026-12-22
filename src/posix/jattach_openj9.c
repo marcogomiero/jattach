@@ -67,6 +67,62 @@ static void translate_command(char* buf, size_t bufsize, int argc, char** argv) 
     buf[bufsize - 1] = 0;
 }
 
+// Parse 4 hex digits of \uXXXX escape. Returns -1 if the sequence is malformed
+static int parse_unicode_escape(const char* p) {
+    int i, value = 0;
+    if (p[0] != '\\' || p[1] != 'u') {
+        return -1;
+    }
+    for (i = 2; i < 6; i++) {
+        char c = p[i];
+        int digit = c >= '0' && c <= '9' ? c - '0' :
+                    c >= 'A' && c <= 'F' ? c - 'A' + 10 :
+                    c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+        if (digit < 0) {
+            return -1;
+        }
+        value = value << 4 | digit;
+    }
+    return value;
+}
+
+// Print \uXXXX escape (or a surrogate pair) in UTF-8. Returns the number of consumed characters
+static int print_unicode_escape(const char* p) {
+    int consumed = 6;
+    int c = parse_unicode_escape(p);
+    if (c < 0) {
+        // Not a valid escape: skip the backslash only
+        return 1;
+    }
+
+    if (c >= 0xd800 && c <= 0xdfff) {
+        int low = c <= 0xdbff ? parse_unicode_escape(p + 6) : -1;
+        if (low >= 0xdc00 && low <= 0xdfff) {
+            c = 0x10000 + ((c - 0xd800) << 10) + (low - 0xdc00);
+            consumed = 12;
+        } else {
+            c = '?';
+        }
+    }
+
+    if (c < 0x80) {
+        putchar(c);
+    } else if (c < 0x800) {
+        putchar(0xc0 | c >> 6);
+        putchar(0x80 | (c & 0x3f));
+    } else if (c < 0x10000) {
+        putchar(0xe0 | c >> 12);
+        putchar(0x80 | (c >> 6 & 0x3f));
+        putchar(0x80 | (c & 0x3f));
+    } else {
+        putchar(0xf0 | c >> 18);
+        putchar(0x80 | (c >> 12 & 0x3f));
+        putchar(0x80 | (c >> 6 & 0x3f));
+        putchar(0x80 | (c & 0x3f));
+    }
+    return consumed;
+}
+
 // Unescape a string and print it on stdout
 static void print_unescaped(char* str) {
     char* p = strchr(str, '\n');
@@ -74,10 +130,8 @@ static void print_unescaped(char* str) {
         *p = 0;
     }
 
-    while ((p = strchr(str, '\\')) != NULL) {
+    while ((p = strchr(str, '\\')) != NULL && p[1] != 0) {
         switch (p[1]) {
-            case 0:
-                break;
             case 'f':
                 *p = '\f';
                 break;
@@ -90,6 +144,10 @@ static void print_unescaped(char* str) {
             case 't':
                 *p = '\t';
                 break;
+            case 'u':
+                fwrite(str, 1, p - str, stdout);
+                str = p + print_unicode_escape(p);
+                continue;
             default:
                 *p = p[1];
         }
@@ -152,16 +210,22 @@ static int read_response(int fd, const char* cmd, int print_output) {
         return 1;
     }
 
-    int result = 0;
+    // Only the connection errors return 1; an error reported by the JVM is -1
+    int result = strncmp(buf, "ATTACH_ERR", 10) == 0 ? -1 : 0;
 
     if (strncmp(cmd, "ATTACH_LOADAGENT", 16) == 0) {
         if (strncmp(buf, "ATTACH_ACK", 10) != 0) {
             // AgentOnLoad error code comes right after AgentInitializationException
             result = strncmp(buf, "ATTACH_ERR AgentInitializationException", 39) == 0 ? atoi(buf + 39) : -1;
         }
-    } else if (strncmp(cmd, "ATTACH_DIAGNOSTICS:", 19) == 0 && print_output) {
+    } else if (strncmp(cmd, "ATTACH_DIAGNOSTICS:", 19) == 0) {
+        // A failed command is still a regular response in Java Properties format
+        if (strstr(buf, "\nopenj9_diagnostics.error=true") != NULL) {
+            result = -1;
+        }
+
         char* p = strstr(buf, "openj9_diagnostics.string_result=");
-        if (p != NULL) {
+        if (p != NULL && print_output) {
             // The result of a diagnostic command is encoded in Java Properties format
             print_unescaped(p + 33);
             free(buf);
