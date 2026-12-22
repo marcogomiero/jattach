@@ -1,4 +1,4 @@
-JATTACH_VERSION=2.3
+JATTACH_VERSION=2.4
 
 ifneq ($(findstring Windows,$(OS)),)
   CL=cl.exe
